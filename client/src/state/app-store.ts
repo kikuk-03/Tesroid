@@ -2,6 +2,7 @@ import type {
   ClientControlMessage,
   PublicAppSettings,
   ResizeFrame,
+  SessionRole,
   SettingsUpdateInput,
   SetupRequestInput,
   SpecialKey,
@@ -116,6 +117,18 @@ export class AppStore {
   // Spec: docs/specs/02-session-multidisplay.md#2.2
   loginSecondaryPin(pin: string, preferStandby = false): Promise<void> {
     return this.auth.loginSecondaryPin(pin, preferStandby);
+  }
+
+  loginWithToken(token: string, role: SessionRole, preferStandby = false): void {
+    this.auth.loginWithToken(token, role, preferStandby);
+  }
+
+  getAuthToken(): string | null {
+    return this.auth.getAuthToken();
+  }
+
+  refreshSystemStatus(): Promise<void> {
+    return this.auth.refreshSystemStatus();
   }
 
   // Spec: docs/specs/02-session-multidisplay.md#2.3

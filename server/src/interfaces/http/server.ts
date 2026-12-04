@@ -7,6 +7,7 @@ import { ProcessEnvReader, type ServerEnvConfig } from "../../infra/index.js";
 import { registerWebSocketGateway } from "../ws/ws-gateway.js";
 import { registerAuthAndSettingsRoutes } from "./routes-auth-settings.js";
 import { registerObservabilityRoutes } from "./routes-observability.js";
+import { registerPasskeyRoutes } from "./routes-passkey.js";
 import { registerPowerAndStreamRoutes } from "./routes-power-stream.js";
 import { registerStaticFrontend } from "./static.js";
 
@@ -44,6 +45,7 @@ export function createHttpServer(container: AppContainer): FastifyInstance {
   });
 
   registerAuthAndSettingsRoutes(app, container);
+  registerPasskeyRoutes(app, container);
   registerPowerAndStreamRoutes(app, container);
   registerObservabilityRoutes(app, container);
   registerWebSocketGateway(app, container);

@@ -16,6 +16,12 @@ import { el, touchButton } from "../../dom.js";
 import { pickerControl } from "../../touch-picker.js";
 import type { GeneralTabContext } from "./context.js";
 import { type GeneralDraft, parseAllowedFpsText } from "./draft.js";
+import {
+  createPasskeySectionState,
+  type PasskeySectionState,
+  renderPasskeySection,
+  resetPasskeySectionState,
+} from "./passkey-section.js";
 import { renderVaapiDetails } from "./vaapi-details.js";
 
 const PRESET_LABELS: Readonly<Record<VideoPerformancePreset, string>> = {
@@ -58,15 +64,17 @@ function audioBitrateLabel(bps: number): string {
 export interface GeneralTabState {
   error: string | null;
   statusMessage: string | null;
+  passkey: PasskeySectionState;
 }
 
 export function createGeneralTabState(): GeneralTabState {
-  return { error: null, statusMessage: null };
+  return { error: null, statusMessage: null, passkey: createPasskeySectionState() };
 }
 
 export function resetGeneralTabState(tab: GeneralTabState): void {
   tab.error = null;
   tab.statusMessage = null;
+  resetPasskeySectionState(tab.passkey);
 }
 
 export function renderGeneralTab(
@@ -128,6 +136,8 @@ export function renderGeneralTab(
       pinInput,
     ]),
   );
+
+  root.appendChild(renderPasskeySection(doc, ctx.store, tab.passkey, ctx.rerender));
 
   const scaleControl = pickerControl(
     doc,

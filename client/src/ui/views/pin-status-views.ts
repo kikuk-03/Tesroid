@@ -1,19 +1,45 @@
-import { AUTH_SECURITY_CONSTANTS, isValidPin } from "@tesroid/shared";
-import type { AppRoute, AppState, AppStore } from "../../state/index.js";
+import { browserSupportsWebAuthn, startAuthentication } from "@simplewebauthn/browser";
+import { AUTH_SECURITY_CONSTANTS, isValidPin, type SessionRole } from "@tesroid/shared";
+import {
+  type AppRoute,
+  type AppState,
+  type AppStore,
+  PasskeyApiClient,
+} from "../../state/index.js";
 import { el, getDoc, touchButton } from "../dom.js";
 import { showToast } from "../toast-view.js";
 
+type PasskeyLoginRole = Extract<SessionRole, "PRIMARY" | "SECONDARY_STREAMING">;
+
+interface QrLoginViewState {
+  readonly status: "LOADING" | "PENDING" | "EXPIRED" | "ERROR";
+  readonly role: PasskeyLoginRole;
+  readonly challengeId?: string;
+  readonly pollSecret?: string;
+  readonly qrDataUrl?: string;
+  readonly expiresAtMs?: number;
+  readonly error?: string;
+}
+
+const QR_POLL_INTERVAL_MS = 1500;
+
 export class PinAndStatusViews {
   private readonly store: AppStore;
+  private readonly passkeyApi: PasskeyApiClient;
   private container: HTMLElement | null = null;
   private pinBuffer = "";
   private menuOpen = false;
   private localError: string | null = null;
   private lastRoute: AppRoute | null = null;
+  private qrState: QrLoginViewState | null = null;
+  private qrPollTimer: ReturnType<typeof globalThis.setInterval> | null = null;
+  private qrPollInFlight = false;
+  private directPasskeyBusy = false;
 
   // Spec: docs/specs/01-auth-security.md#2.2
-  constructor(store: AppStore) {
+  constructor(store: AppStore, passkeyApi = new PasskeyApiClient()) {
     this.store = store;
+    this.passkeyApi = passkeyApi;
   }
 
   // Spec: docs/specs/02-session-multidisplay.md#2.2
@@ -24,6 +50,7 @@ export class PinAndStatusViews {
 
   // Spec: docs/specs/02-session-multidisplay.md#2.2
   unmount(): void {
+    this.clearQrState();
     if (this.container !== null) {
       this.container.replaceChildren();
     }
@@ -41,6 +68,7 @@ export class PinAndStatusViews {
         this.pinBuffer = "";
         this.menuOpen = false;
         this.localError = null;
+        this.clearQrState();
       }
       this.lastRoute = state.route;
       this.container.replaceChildren();
@@ -48,9 +76,13 @@ export class PinAndStatusViews {
       return;
     }
 
-    if (this.lastRoute !== state.route && state.route === "PIN") {
-      this.pinBuffer = "";
-      this.localError = null;
+    if (this.lastRoute !== state.route) {
+      if (state.route !== "PIN") {
+        this.clearQrState();
+      } else {
+        this.pinBuffer = "";
+        this.localError = null;
+      }
     }
     this.lastRoute = state.route;
 
@@ -283,6 +315,12 @@ export class PinAndStatusViews {
       );
     }
 
+    if (this.qrState !== null) {
+      this.renderQrLoginPanel(doc, card, this.qrState);
+      this.container?.replaceChildren(card);
+      return;
+    }
+
     card.appendChild(
       el(doc, "div", {
         className: "pin-display",
@@ -346,7 +384,246 @@ export class PinAndStatusViews {
     }
     card.appendChild(actions);
 
+    if (state.systemStatus?.hasPasskeys === true) {
+      const passkeyRow = el(doc, "div", {
+        className: "row-actions passkey-login-actions",
+        attrs: { "data-testid": "pin-passkey-actions" },
+      });
+      passkeyRow.appendChild(
+        touchButton(
+          doc,
+          "スマホのパスキー (QR)",
+          () => {
+            void this.startQrPasskeyLogin("PRIMARY");
+          },
+          { className: "btn", attrs: { "data-action": "login-passkey-qr" } },
+        ),
+      );
+      if (browserSupportsWebAuthn()) {
+        passkeyRow.appendChild(
+          touchButton(
+            doc,
+            this.directPasskeyBusy ? "パスキー認証中..." : "この端末のパスキー",
+            () => {
+              if (!this.directPasskeyBusy) {
+                void this.loginWithDevicePasskey("PRIMARY");
+              }
+            },
+            {
+              className: "btn",
+              disabled: this.directPasskeyBusy,
+              attrs: { "data-action": "login-passkey-device" },
+            },
+          ),
+        );
+      }
+      card.appendChild(passkeyRow);
+    }
+
     this.container?.replaceChildren(card);
+  }
+
+  private renderQrLoginPanel(doc: Document, card: HTMLElement, qr: QrLoginViewState): void {
+    const panel = el(doc, "div", {
+      className: "passkey-qr-panel",
+      attrs: { "data-testid": "passkey-qr-panel" },
+    });
+
+    if (qr.status === "LOADING") {
+      panel.appendChild(el(doc, "p", { text: "QR コードを生成しています..." }));
+    } else if (qr.status === "PENDING" && qr.qrDataUrl !== undefined) {
+      const remainingSec =
+        qr.expiresAtMs !== undefined
+          ? Math.max(0, Math.ceil((qr.expiresAtMs - Date.now()) / 1000))
+          : 0;
+      panel.appendChild(
+        el(doc, "p", {
+          text: "スマートフォンのカメラで QR コードを読み取り、パスキーで承認してください。",
+        }),
+      );
+      const qrFrame = el(doc, "div", { className: "passkey-qr-frame" }, [
+        el(doc, "img", {
+          className: "passkey-qr-image",
+          attrs: {
+            src: qr.qrDataUrl,
+            alt: "パスキーログイン用 QR コード",
+            width: "240",
+            height: "240",
+            "data-testid": "passkey-qr-image",
+          },
+        }),
+      ]);
+      panel.appendChild(qrFrame);
+      panel.appendChild(
+        el(doc, "span", {
+          className: "metric-label",
+          text: `有効期限: 残り約 ${remainingSec} 秒`,
+          attrs: { "data-testid": "passkey-qr-remaining" },
+        }),
+      );
+    } else if (qr.status === "EXPIRED") {
+      panel.appendChild(
+        el(doc, "div", {
+          className: "error-banner",
+          text: "QR コードの有効期限が切れました。再生成してください。",
+          attrs: { "data-testid": "passkey-qr-expired" },
+        }),
+      );
+    } else if (qr.status === "ERROR") {
+      panel.appendChild(
+        el(doc, "div", {
+          className: "error-banner",
+          text: qr.error ?? "QR コードの生成に失敗しました。",
+          attrs: { "data-testid": "passkey-qr-error" },
+        }),
+      );
+    }
+
+    const row = el(doc, "div", { className: "row-actions" }, [
+      touchButton(
+        doc,
+        "QR を再生成",
+        () => {
+          void this.startQrPasskeyLogin(qr.role);
+        },
+        { className: "btn btn--primary", attrs: { "data-action": "retry-passkey-qr" } },
+      ),
+      touchButton(
+        doc,
+        "PIN 入力へ戻る",
+        () => {
+          this.clearQrState();
+          this.render(this.store.getState());
+        },
+        { className: "btn", attrs: { "data-action": "cancel-passkey-qr" } },
+      ),
+    ]);
+    panel.appendChild(row);
+    card.appendChild(panel);
+  }
+
+  private clearQrState(): void {
+    if (this.qrPollTimer !== null) {
+      globalThis.clearInterval(this.qrPollTimer);
+      this.qrPollTimer = null;
+    }
+    this.qrPollInFlight = false;
+    this.qrState = null;
+  }
+
+  private async startQrPasskeyLogin(role: PasskeyLoginRole): Promise<void> {
+    this.clearQrState();
+    this.localError = null;
+    this.qrState = { status: "LOADING", role };
+    this.render(this.store.getState());
+
+    const res = await this.passkeyApi.startQrLogin(role);
+    if (this.qrState === null) {
+      return;
+    }
+    if (!res.ok) {
+      this.qrState = { status: "ERROR", role, error: res.error };
+      this.render(this.store.getState());
+      return;
+    }
+
+    this.qrState = {
+      status: "PENDING",
+      role: res.data.role,
+      challengeId: res.data.challengeId,
+      pollSecret: res.data.pollSecret,
+      qrDataUrl: res.data.qrDataUrl,
+      expiresAtMs: res.data.expiresAtMs,
+    };
+    this.render(this.store.getState());
+
+    this.qrPollTimer = globalThis.setInterval(() => {
+      void this.pollQrOnce();
+    }, QR_POLL_INTERVAL_MS);
+  }
+
+  private async pollQrOnce(): Promise<void> {
+    const current = this.qrState;
+    if (
+      current === null ||
+      current.status !== "PENDING" ||
+      current.challengeId === undefined ||
+      current.pollSecret === undefined ||
+      this.qrPollInFlight
+    ) {
+      return;
+    }
+
+    this.qrPollInFlight = true;
+    const res = await this.passkeyApi.pollQrStatus(current.challengeId, current.pollSecret);
+    this.qrPollInFlight = false;
+
+    if (this.qrState?.challengeId !== current.challengeId) {
+      return;
+    }
+    if (!res.ok) {
+      return;
+    }
+
+    if (res.data.status === "APPROVED") {
+      const { token, role } = res.data;
+      this.clearQrState();
+      this.store.loginWithToken(token, role);
+      return;
+    }
+    if (res.data.status === "EXPIRED") {
+      if (this.qrPollTimer !== null) {
+        globalThis.clearInterval(this.qrPollTimer);
+        this.qrPollTimer = null;
+      }
+      this.qrState = { status: "EXPIRED", role: current.role };
+      this.render(this.store.getState());
+      return;
+    }
+    this.render(this.store.getState());
+  }
+
+  private async loginWithDevicePasskey(role: PasskeyLoginRole): Promise<void> {
+    this.directPasskeyBusy = true;
+    this.localError = null;
+    this.render(this.store.getState());
+
+    const optRes = await this.passkeyApi.getAuthOptions();
+    if (!optRes.ok) {
+      this.directPasskeyBusy = false;
+      this.localError = optRes.error;
+      this.render(this.store.getState());
+      return;
+    }
+
+    let assertion: Awaited<ReturnType<typeof startAuthentication>>;
+    try {
+      assertion = await startAuthentication({ optionsJSON: optRes.data.options });
+    } catch (error) {
+      this.directPasskeyBusy = false;
+      this.localError =
+        error instanceof Error && error.name === "NotAllowedError"
+          ? "パスキー認証がキャンセルされました"
+          : error instanceof Error
+            ? `パスキー認証に失敗しました: ${error.message}`
+            : "パスキー認証に失敗しました";
+      this.render(this.store.getState());
+      return;
+    }
+
+    const verifyRes = await this.passkeyApi.verifyAuth({
+      challengeId: optRes.data.challengeId,
+      response: assertion,
+      role,
+    });
+    this.directPasskeyBusy = false;
+    if (!verifyRes.ok) {
+      this.localError = verifyRes.error;
+      this.render(this.store.getState());
+      return;
+    }
+
+    this.store.loginWithToken(verifyRes.data.token, verifyRes.data.role);
   }
 
   private handleKeypadPress(key: string): void {

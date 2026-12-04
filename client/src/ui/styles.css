@@ -816,3 +816,77 @@ body {
 .status-badge--off {
   color: var(--text-secondary);
 }
+
+.success-banner {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(46, 160, 67, 0.16);
+  border: 1px solid rgba(126, 226, 168, 0.4);
+  color: #7ee2a8;
+  font-size: 13px;
+}
+
+.passkey-login-actions {
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.passkey-qr-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.passkey-qr-frame {
+  padding: 12px;
+  border-radius: 12px;
+  background: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.passkey-qr-image {
+  display: block;
+  width: 240px;
+  height: 240px;
+}
+
+.passkey-section {
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.passkey-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.passkey-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(13, 18, 26, 0.7);
+}
+
+.passkey-item__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.passkey-approve-card {
+  max-width: 420px;
+  text-align: center;
+}

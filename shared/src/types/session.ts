@@ -44,4 +44,28 @@ export interface SystemStatusResponse {
   readonly isLocked: boolean;
   readonly remainingAttempts: number;
   readonly locale: string;
+  readonly hasPasskeys?: boolean;
 }
+
+export interface PasskeySummary {
+  readonly id: string;
+  readonly label: string;
+  readonly createdAt: string;
+  readonly lastUsedAt: string | null;
+  readonly deviceType: string;
+  readonly backedUp: boolean;
+}
+
+export interface PasskeyQrStartResponse {
+  readonly challengeId: string;
+  readonly pollSecret: string;
+  readonly approveUrl: string;
+  readonly qrDataUrl: string;
+  readonly expiresAtMs: number;
+  readonly role: Extract<SessionRole, "PRIMARY" | "SECONDARY_STREAMING">;
+}
+
+export type PasskeyQrStatusResponse =
+  | { readonly status: "PENDING"; readonly expiresAtMs: number }
+  | { readonly status: "APPROVED"; readonly token: string; readonly role: SessionRole }
+  | { readonly status: "EXPIRED" };

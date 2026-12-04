@@ -10,6 +10,7 @@ import type {
   SetupRequestInput,
   SystemStatusResponse,
 } from "@tesroid/shared";
+import type { PasskeyServicePort } from "../domains/auth/passkey-service.js";
 import type { AuthServicePort } from "../domains/auth/ports.js";
 import type { BrowserControlPort } from "../domains/browser/ports.js";
 import type { EncodedMediaPacket, EncoderControlPort } from "../domains/encoder/ports.js";
@@ -34,6 +35,7 @@ export interface CoordinatorDeps {
   readonly env: ServerEnvConfig;
   readonly settings: SettingsRepository;
   readonly auth: AuthServicePort;
+  readonly passkey?: PasskeyServicePort;
   readonly session: SessionServicePort;
   readonly browser: BrowserControlPort;
   readonly encoder: EncoderControlPort;
@@ -97,6 +99,7 @@ export class ServerCoordinator implements StreamingLifecyclePort {
   async initialize(): Promise<void> {
     await this.deps.auth.assertNotLockedAtStartup();
     await this.deps.settings.load();
+    await this.deps.passkey?.load();
     await this.deps.telemetry.initialize();
     this.deps.auth.startTokenSweep();
     this.stats.start();
@@ -114,6 +117,7 @@ export class ServerCoordinator implements StreamingLifecyclePort {
       isLocked: lockout.isLocked,
       remainingAttempts: lockout.remainingAttempts,
       locale: this.deps.env.locale,
+      hasPasskeys: this.deps.passkey?.hasPasskeys() ?? false,
     };
   }
 

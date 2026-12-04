@@ -2,6 +2,7 @@ import {
   AUTH_SECURITY_CONSTANTS,
   type AuthPayload,
   encodeAuthFrame,
+  type SessionRole,
   type SetupRequestInput,
   WS_CLOSE_CODE,
 } from "@tesroid/shared";
@@ -107,6 +108,28 @@ export class AuthSessionSlice {
     this.ctx.dispatch({ type: "SET_PREFER_SECONDARY_STANDBY", prefer: preferStandby });
     this.ctx.dispatch({ type: "SET_ROUTE", route: "CONNECTING" });
     this.connectWithAuthPayload({ kind: "SECONDARY_PIN", pin });
+  }
+
+  loginWithToken(token: string, role: SessionRole, preferStandby = false): void {
+    this.ctx.dispatch({ type: "SET_ERROR_BANNER", message: null });
+    this.ctx.dispatch({ type: "SET_PREFER_SECONDARY_STANDBY", prefer: preferStandby });
+    this.ctx.deps.rest.setToken(token);
+    this.ctx.deps.sessionStorage.save({ token, role });
+    this.ctx.dispatch({ type: "SET_ROLE", role });
+    this.ctx.dispatch({ type: "SET_ROUTE", route: "CONNECTING" });
+    this.connectWithAuthPayload({ kind: "TOKEN", token });
+  }
+
+  getAuthToken(): string | null {
+    return this.ctx.deps.sessionStorage.load()?.token ?? null;
+  }
+
+  async refreshSystemStatus(): Promise<void> {
+    const statusResult = await this.ctx.deps.rest.getStatus();
+    if (this.ctx.isDisposed() || !statusResult.ok) {
+      return;
+    }
+    this.ctx.dispatch({ type: "SET_SYSTEM_STATUS", status: statusResult.data });
   }
   // Spec: docs/specs/02-session-multidisplay.md#2.3
   disconnectExplicit(): void {

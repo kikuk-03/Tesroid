@@ -13,6 +13,7 @@ import {
   SetupWizardView,
   ViewportOverlayView,
 } from "./ui/index.js";
+import { mountPasskeyApproveView } from "./ui/views/passkey-approve-view.js";
 
 export interface ClientAppHandle {
   readonly store: AppStore;
@@ -187,6 +188,13 @@ export function bootstrapClientApp(root: HTMLElement): ClientAppHandle {
 if (typeof globalThis.document !== "undefined") {
   const mountRoot = globalThis.document.getElementById("app");
   if (mountRoot !== null) {
-    bootstrapClientApp(mountRoot);
+    const approveChallengeId = new URLSearchParams(globalThis.location?.search ?? "").get(
+      "passkey_approve",
+    );
+    if (approveChallengeId !== null && approveChallengeId.length > 0) {
+      mountPasskeyApproveView(mountRoot, approveChallengeId);
+    } else {
+      bootstrapClientApp(mountRoot);
+    }
   }
 }

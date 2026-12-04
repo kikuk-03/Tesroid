@@ -5,6 +5,8 @@ import {
   BcryptPasswordHasher,
   CryptoTokenGenerator,
   LockoutManager,
+  PasskeyService,
+  type PasskeyServicePort,
   SessionTokenStore,
 } from "../domains/auth/index.js";
 import type {
@@ -81,6 +83,7 @@ export interface AppContainer {
   readonly clock: Clock;
   readonly settings: SettingsRepository;
   readonly auth: AuthServicePort;
+  readonly passkey: PasskeyServicePort;
   readonly session: SessionServicePort;
   readonly browser: BrowserControlPort;
   readonly encoder: EncoderControlPort;
@@ -181,6 +184,14 @@ export function createAppContainer(
     shutdownHandler,
   });
 
+  const passkey = new PasskeyService({
+    clock,
+    store: jsonStore,
+    filePath: path.join(env.dataDir, "passkeys.json"),
+    tokenGenerator,
+    auth,
+  });
+
   let powerRef: PowerControllerPort | undefined;
   let sessionServiceRef: SessionService | undefined;
 
@@ -270,6 +281,7 @@ export function createAppContainer(
     env,
     settings,
     auth,
+    passkey,
     session,
     browser,
     encoder,
@@ -291,6 +303,7 @@ export function createAppContainer(
     clock,
     settings,
     auth,
+    passkey,
     session,
     browser,
     encoder,
